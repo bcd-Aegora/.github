@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://github.com/bcd-Aegora/aegora-frontend/raw/main/public/aeri/aegora-brand-mark.png" alt="Aegora" width="128" />
+</p>
+
 # bcd-Aegora — Organization GitHub Defaults
 
 Organization-wide GitHub contribution policies, community templates, and the org profile README.
