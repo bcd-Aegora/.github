@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://github.com/bcd-Aegora/aegora-frontend/raw/main/public/aeri/aegora-brand-mark.png" alt="Aegora" width="160" />
+</p>
+
 # Aegora
 
 Aegora is an agentic-payment governance DApp that applies deterministic spending policies, trust/risk checks, human approvals and verifiable evidence around autonomous machine payments.
