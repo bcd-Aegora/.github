@@ -6,6 +6,8 @@
 
 Organization-wide GitHub contribution policies, community templates, and the org profile README.
 
+**Live console:** [https://aegora.cindypua.com/](https://aegora.cindypua.com/)
+
 ## Repositories
 
 - Product and architecture documentation: [`aegora-docs`](https://github.com/bcd-Aegora/aegora-docs)

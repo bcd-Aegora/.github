@@ -6,6 +6,8 @@
 
 Aegora is an agentic-payment governance DApp that applies deterministic spending policies, trust/risk checks, human approvals and verifiable evidence around autonomous machine payments.
 
+**Live console:** [https://aegora.cindypua.com/](https://aegora.cindypua.com/)
+
 ## Repositories
 
 - [`aegora-docs`](https://github.com/bcd-Aegora/aegora-docs) — product and architecture source of truth
