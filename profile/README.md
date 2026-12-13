@@ -4,73 +4,155 @@
 
 # Aegora
 
-Aegora governs payments made by software agents. A workspace sets spending rules and registers services. Before an agent pays a service, Aegora checks the request against the active policy and records whether the payment can proceed, needs human approval, or must stop.
+Aegora is a **governance and trust control plane** for payments made by AI agents. It sits between an agent and the payment rail: the agent proposes a spend; Aegora decides whether that spend is permitted, needs a human, or must stop — then keeps verifiable evidence of why.
 
-[Live console](https://aegora.cindypua.com/) · [Product requirements](https://github.com/bcd-Aegora/aegora-docs/blob/main/PRD.md) · [System architecture](https://github.com/bcd-Aegora/aegora-docs/blob/main/architecture/ARCHITECTURE.md)
+A workspace registers agents and paid services, publishes versioned spending policies, and runs **preflight** before settlement. Decisions are deterministic: `ALLOW`, `REVIEW`, or `BLOCK`. Humans never hand the agent an ungated org wallet.
 
-> The Protocol V2 contracts are unaudited and not production-ready.
+[Live console](https://aegora.cindypua.com/) · [Product requirements](https://github.com/bcd-Aegora/aegora-docs/blob/main/PRD.md) · [System architecture](https://github.com/bcd-Aegora/aegora-docs/blob/main/architecture/ARCHITECTURE.md) · [ADR index](https://github.com/bcd-Aegora/aegora-docs/tree/main/adr)
+
+> Protocol V2 contracts are **unaudited** and not production-ready for real funds.
+
+## What problem it solves
+
+Machine-payment protocols (for example x402) answer *how* software can pay. Organizations still need to answer *whether* this agent may pay this amount to this provider under the current policy — with budget limits, risk checks, human escalation, and an audit trail that links policy → decision → approval → settlement.
 
 ## Key features
 
-- **Deterministic policy decisions.** Preflight returns `ALLOW`, `REVIEW` or `BLOCK` and stores the decision with its reason codes.
-- **Budget reservations.** Eligible requests reserve budget. The reservation is released on a confirmed failure and held while an outcome is uncertain.
-- **Human approvals with wallet signatures.** Approvers link a browser wallet and sign EIP-712 payment approvals. The backend verifies the signature before settlement.
-- **On-chain governance (Protocol V2).** A registry holds agents, providers, policies and approvers. A payment manager authorizes each payment, and a multi-asset vault settles it.
-- **Receipts and recovery.** The backend records transaction outcomes and receipts. Reconciliation resolves uncertain chain outcomes, and it never pays.
-- **Operations.** A system status page for owners and admins shows dependency health, the chain head, backend wallet balances and sync jobs.
-- **Integrations.** API keys for server-to-server calls, signed webhooks for approval and settlement events, and a TypeScript agent SDK.
+- **Deterministic preflight.** Policy, trust, and risk evaluation returns `ALLOW`, `REVIEW`, or `BLOCK` with reason codes. Model output is never treated as payment authorization.
+- **Versioned policies and budget holds.** Eligible requests reserve budget atomically. Holds release on confirmed failure and stay held while an on-chain outcome is uncertain.
+- **Human approvals.** `REVIEW` creates an approval ticket. Approvers can link a wallet and sign EIP-712 payloads; settlement waits for a valid approval.
+- **Hybrid enforcement.** PostgreSQL is the operational system of record. Protocol V2 contracts add on-chain registry state, bound payment authorization, vault settlement, and optional evidence anchors.
+- **Receipts and recovery.** Transactions and receipts are recorded. Reconciliation reads chain state and never starts a second payment.
+- **Operations and integrations.** System status for owners/admins, API keys, signed webhooks, and a TypeScript agent SDK that guards tools with preflight before settle.
 
 ## Repositories
 
 | Repository | Responsibility | Stack |
 | --- | --- | --- |
-| [aegora-frontend](https://github.com/bcd-Aegora/aegora-frontend) | Browser console: sign-in, workspace setup, spending rules, approvals, preflight, system status and transaction history | Next.js 16 App Router, TypeScript, Tailwind CSS 4 |
-| [aegora-backend](https://github.com/bcd-Aegora/aegora-backend) | Control-plane API: decisions, budget reservations, approvals, payment orchestration, background workers, webhooks and the agent SDK | NestJS 12, Prisma 7, PostgreSQL, Redis, BullMQ |
-| [aegora-contracts](https://github.com/bcd-Aegora/aegora-contracts) | Protocol V2 contracts: registry, payment authorization, vault settlement and evidence anchoring | Solidity, Foundry, OpenZeppelin |
-| [aegora-docs](https://github.com/bcd-Aegora/aegora-docs) | Product requirements, architecture, interface ownership and decision records | Markdown |
+| [aegora-frontend](https://github.com/bcd-Aegora/aegora-frontend) | Browser console: sign-in, workspace setup, agents, policies, services, approvals, preflight, status, transaction history | Next.js 16 App Router, TypeScript, Tailwind CSS 4 |
+| [aegora-backend](https://github.com/bcd-Aegora/aegora-backend) | Control-plane API: RBAC, preflight, budgets, approvals, payment orchestration, workers, webhooks, agent SDK | NestJS 12, Prisma 7, PostgreSQL, Redis, BullMQ |
+| [aegora-contracts](https://github.com/bcd-Aegora/aegora-contracts) | Protocol V2: registry, payment authorization, vault settlement, evidence anchoring | Solidity, Foundry, OpenZeppelin |
+| [aegora-docs](https://github.com/bcd-Aegora/aegora-docs) | PRD, architecture, interface ownership, ADRs | Markdown |
+| [`.github`](https://github.com/bcd-Aegora/.github) | Org profile, contribution defaults, issue/PR templates | GitHub community health files |
 
-## How a payment flows
+## System architecture
 
-1. **Configure the workspace.** An operator registers an agent and a service with its payout address, then publishes spending rules. People sign in through OpenID Connect (OIDC). The console forwards requests through a same-origin server-side proxy, and the backend checks workspace membership and permissions.
-2. **Run preflight.** An integration submits the agent, service, amount, asset, network and idempotency key. Preflight evaluates policy and risk, then records the decision and its reason codes. `ALLOW` permits settlement, `REVIEW` waits for an approver, and `BLOCK` stops the request.
-3. **Approve.** For a `REVIEW` decision, an approver signs the EIP-712 payload with a linked wallet. The backend verifies the signer before it records the approval. In `rpc-v2` mode, approval requires that signature. Rejection needs no signature.
-4. **Settle.** Agent, provider and policy changes sync to the on-chain registry. In `rpc-v2` mode, `AegoraPaymentManager` authorizes the exact payment, and `AegoraSpendVault` pays from the agent's vault. The default local stack simulates settlement.
-5. **Record and recover.** The backend records the transaction outcome and receipt. An uncertain chain result keeps the budget reserved until reconciliation. When `EVIDENCE_ANCHOR_MODE=rpc-v2` is set, receipt hashes can be anchored on chain.
+Aegora uses a **hybrid on-chain / off-chain** design. The backend is a **modular monolith** with ports-and-adapters boundaries (not microservices).
 
-## Components
+```mermaid
+flowchart TB
+  subgraph Actors
+    Human[Workspace humans<br/>OWNER / ADMIN / DEVELOPER / REVIEWER]
+    Agent[AI agent / integrator]
+  end
+
+  subgraph Presentation
+    Console[Next.js console]
+    SDK[Agent SDK / API keys]
+    IdP[OIDC identity provider]
+  end
+
+  subgraph ControlPlane["Control plane — NestJS modular monolith"]
+    API[HTTP API /v1]
+    Gov[Governance core<br/>agents · policies · providers<br/>preflight · risk · trust<br/>approvals · payments · audit]
+    API --> Gov
+  end
+
+  subgraph Data
+    PG[(PostgreSQL<br/>system of record)]
+    Redis[(Redis / BullMQ<br/>queues · locks · velocity)]
+  end
+
+  subgraph Chain["Blockchain — Protocol V2"]
+    Registry[AegoraRegistry]
+    Manager[AegoraPaymentManager]
+    Vault[AegoraSpendVault]
+    Evidence[Evidence anchors]
+  end
+
+  subgraph Rails
+    X402[x402 / payment adapter]
+    Provider[Paid API / service]
+  end
+
+  Human --> Console
+  Console --> IdP
+  Console --> API
+  Agent --> SDK
+  SDK --> API
+
+  Gov --> PG
+  Gov --> Redis
+  Redis --> Workers[Background workers]
+  Workers --> PG
+  Workers --> Registry
+
+  Gov --> Manager
+  Gov --> Vault
+  Gov --> Evidence
+  Manager --> Registry
+  Vault --> Manager
+
+  Gov --> X402
+  X402 --> Provider
+```
+
+### Decision path
 
 ```mermaid
 flowchart LR
-  Operator[Workspace operator] --> Console[Next.js console]
-  Console --> IdP[OIDC identity provider]
-  Console --> API[NestJS API]
-  Agent[Agent or SDK] --> API
-  API --> DB[(PostgreSQL)]
-  API --> Queue[Redis and BullMQ]
-  Queue --> Workers[Background workers]
-  Workers --> Registry[AegoraRegistry]
-  API --> Manager[AegoraPaymentManager]
-  API --> Vault[AegoraSpendVault]
-  Manager --> Registry
-  Vault --> Manager
-  API --> Evidence[AegoraEvidenceRegistry]
+  Intent[Payment intent] --> Preflight[Preflight]
+  Preflight --> Decision{ALLOW / REVIEW / BLOCK}
+  Decision -->|BLOCK| Stop[Stop · record evidence]
+  Decision -->|REVIEW| Approval[Human approval]
+  Approval -->|REJECTED / EXPIRED| Stop
+  Approval -->|APPROVED| Settle[Settle]
+  Decision -->|ALLOW| Settle
+  Settle --> Receipt[Receipt · audit · optional on-chain evidence]
 ```
 
-PostgreSQL is the operational record for workspaces, policies, decisions, approvals and payment history. The Protocol V2 contracts enforce the on-chain part of governance: registry state, authorized payment details, approver sets and vault limits. The deployment manifest for Base Sepolia (chain ID `84532`) is in [`aegora-contracts`](https://github.com/bcd-Aegora/aegora-contracts/blob/main/deployments/baseSepolia-84532.json).
+### Where data lives
+
+| Store | Holds | Does not hold |
+| --- | --- | --- |
+| **PostgreSQL** | Workspaces, members, agents, full policies, providers, decisions, approvals, transactions, receipts, audit | Raw signing keys |
+| **Redis** | Job queues, short locks, velocity / idempotency windows | Authoritative money history |
+| **Chain** | Registry commitments, bound payment auth, vault limits, settlement, evidence hashes | PII, prompts, full API payloads |
+
+Base Sepolia (chain ID `84532`) deployment metadata lives in [`aegora-contracts` deployments](https://github.com/bcd-Aegora/aegora-contracts/blob/main/deployments/baseSepolia-84532.json).
+
+## How a payment flows
+
+1. **Configure.** An operator registers an agent and a service (`payTo`), then publishes spending rules. People sign in with OIDC. The console uses a same-origin proxy; the backend enforces workspace membership and RBAC.
+2. **Preflight.** An integration submits agent, provider/service, amount (base units), asset, network, and an idempotency key. Preflight evaluates policy, trust, and risk, then persists the decision and reason codes.
+3. **Approve (when needed).** `REVIEW` waits for an approver. Wallet-linked EIP-712 signatures are verified before approval is recorded. Rejection needs no signature. `REVIEW` never settles by itself.
+4. **Settle.** Lifecycle changes can sync to the on-chain registry. In `rpc-v2` mode, `AegoraPaymentManager` authorizes the exact payment and `AegoraSpendVault` settles. Local defaults can simulate settlement (`inprocess` / stub).
+5. **Record and recover.** Outcomes and receipts are stored. Uncertain chain results keep budget held until reconciliation. Optional evidence anchoring writes compact hashes on-chain.
+
+## Workspace roles
+
+| Role | Typical authority |
+| --- | --- |
+| **OWNER** | Full workspace control: agents lifecycle, members, policies, approvals |
+| **ADMIN** | Policies, approvals, providers, payments — finance/admin inside the workspace |
+| **DEVELOPER** | Integrate agents, run preflight, execute allowed payments |
+| **REVIEWER** | Investigate decisions, risk, and evidence (read-focused) |
+
+UI permission checks are UX only. The backend is authoritative.
 
 ## Getting started
 
-1. **Backend.** Follow [run locally](https://github.com/bcd-Aegora/aegora-backend#run-locally) to start PostgreSQL and Redis with Docker, then bootstrap the demo workspace.
-2. **Frontend.** Follow [live API (local)](https://github.com/bcd-Aegora/aegora-frontend#live-api-local). `npm run dev:stack` starts the API and the console together.
-3. **Contracts.** Follow the [Anvil guide](https://github.com/bcd-Aegora/aegora-contracts#local-deploy-and-verify-anvil-only).
-4. **Interfaces and decisions.** Read the [interface ownership guide](https://github.com/bcd-Aegora/aegora-docs/blob/main/architecture/INTERFACES.md) and the [ADR index](https://github.com/bcd-Aegora/aegora-docs/tree/main/adr).
+1. **Backend** — [Run locally](https://github.com/bcd-Aegora/aegora-backend#run-locally) (PostgreSQL + Redis via Docker, demo workspace bootstrap).
+2. **Frontend** — [Live API (local)](https://github.com/bcd-Aegora/aegora-frontend#live-api-local). `npm run dev:stack` starts API + console together.
+3. **Contracts** — [Anvil guide](https://github.com/bcd-Aegora/aegora-contracts#local-deploy-and-verify-anvil-only).
+4. **Docs** — [Interfaces](https://github.com/bcd-Aegora/aegora-docs/blob/main/architecture/INTERFACES.md) and [ADRs](https://github.com/bcd-Aegora/aegora-docs/tree/main/adr).
 
 ## Tech stack
 
 - **Frontend:** Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4
 - **Backend:** NestJS 12, Prisma 7, PostgreSQL, Redis, BullMQ, ethers 6, viem
 - **Contracts:** Solidity, Foundry, OpenZeppelin, Slither
-- **Docs:** Markdown for product requirements, architecture and ADRs
+- **Docs:** Markdown PRD, architecture, and ADRs
 
 ## License
 
