@@ -28,54 +28,8 @@ Aegora is a **governance control plane** for AI-agent payments: agents propose s
 
 Hybrid **on-chain / off-chain** control plane. Humans use the Next.js console; agents use the SDK or API keys. Both call the NestJS modular monolith. PostgreSQL is the operational system of record; Redis coordinates queues and short-lived state; Protocol V2 contracts enforce registry commitments, bound payment authorization, and vault settlement.
 
-```mermaid
-flowchart TB
-  subgraph Actors
-    Human[Workspace humans]
-    Agent[AI agent / SDK]
-  end
+<img width="3440" height="2260" alt="Aegora_System_Architecture" src="https://github.com/user-attachments/assets/87d69fbd-7d55-4eaa-8626-56b504bece26" />
 
-  subgraph Presentation
-    Console[Next.js console]
-    IdP[OIDC IdP]
-  end
-
-  subgraph Backend["aegora-backend — modular monolith"]
-    API["API /v1"]
-    Core[Preflight · Policy · Risk · Trust<br/>Approvals · Payments · Audit]
-    API --> Core
-  end
-
-  PG[(PostgreSQL)]
-  Redis[(Redis / BullMQ)]
-
-  subgraph Contracts["aegora-contracts — Protocol V2"]
-    Registry[Registry]
-    PM[PaymentManager]
-    Vault[SpendVault]
-  end
-
-  Human --> Console
-  Console --> IdP
-  Console --> API
-  Agent --> API
-  Core --> PG
-  Core --> Redis
-  Core --> Registry
-  Core --> PM
-  Core --> Vault
-```
-
-```mermaid
-flowchart LR
-  Intent[Payment intent] --> PF[Preflight]
-  PF --> D{ALLOW / REVIEW / BLOCK}
-  D -->|BLOCK| Stop[No settlement]
-  D -->|REVIEW| Hum[Human approval]
-  Hum -->|APPROVED| Settle[Settle]
-  D -->|ALLOW| Settle
-  Settle --> Ev[Receipt / audit / chain evidence]
-```
 
 Full write-up: [org profile README](profile/README.md) · [ARCHITECTURE.md](https://github.com/bcd-Aegora/aegora-docs/blob/main/architecture/ARCHITECTURE.md)
 
