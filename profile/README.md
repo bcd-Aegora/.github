@@ -38,78 +38,8 @@ Machine-payment protocols (for example x402) answer *how* software can pay. Orga
 ## System architecture
 
 Aegora uses a **hybrid on-chain / off-chain** design. The backend is a **modular monolith** with ports-and-adapters boundaries (not microservices).
+<img width="3440" height="2260" alt="Aegora_System_Architecture" src="https://github.com/user-attachments/assets/9f8793f1-35c3-4b0e-ad48-f1c470aad75f" />
 
-```mermaid
-flowchart TB
-  subgraph Actors
-    Human[Workspace humans<br/>OWNER / ADMIN / DEVELOPER / REVIEWER]
-    Agent[AI agent / integrator]
-  end
-
-  subgraph Presentation
-    Console[Next.js console]
-    SDK[Agent SDK / API keys]
-    IdP[OIDC identity provider]
-  end
-
-  subgraph ControlPlane["Control plane — NestJS modular monolith"]
-    API[HTTP API /v1]
-    Gov[Governance core<br/>agents · policies · providers<br/>preflight · risk · trust<br/>approvals · payments · audit]
-    API --> Gov
-  end
-
-  subgraph Data
-    PG[(PostgreSQL<br/>system of record)]
-    Redis[(Redis / BullMQ<br/>queues · locks · velocity)]
-  end
-
-  subgraph Chain["Blockchain — Protocol V2"]
-    Registry[AegoraRegistry]
-    Manager[AegoraPaymentManager]
-    Vault[AegoraSpendVault]
-    Evidence[Evidence anchors]
-  end
-
-  subgraph Rails
-    X402[x402 / payment adapter]
-    Provider[Paid API / service]
-  end
-
-  Human --> Console
-  Console --> IdP
-  Console --> API
-  Agent --> SDK
-  SDK --> API
-
-  Gov --> PG
-  Gov --> Redis
-  Redis --> Workers[Background workers]
-  Workers --> PG
-  Workers --> Registry
-
-  Gov --> Manager
-  Gov --> Vault
-  Gov --> Evidence
-  Manager --> Registry
-  Vault --> Manager
-
-  Gov --> X402
-  X402 --> Provider
-```
-
-### Decision path
-
-```mermaid
-flowchart LR
-  Intent[Payment intent] --> Preflight[Preflight]
-  Preflight --> Decision{ALLOW / REVIEW / BLOCK}
-  Decision -->|BLOCK| Stop[Stop · record evidence]
-  Decision -->|REVIEW| Approval[Human approval]
-  Approval -->|REJECTED / EXPIRED| Stop
-  Approval -->|APPROVED| Settle[Settle]
-  Decision -->|ALLOW| Settle
-  Settle --> Receipt[Receipt · audit · optional on-chain evidence]
-```
 
 ### Where data lives
 
